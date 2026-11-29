@@ -64,7 +64,7 @@ if [ ! -x "$SUPERVISOR_BIN" ]; then
 
   got=0
   for img in "quay.io/ai-openshell/supervisor:${OPENSHELL_IMAGE_TAG}" \
-             "quay.io/ai-openshell/sandbox:${OPENSHELL_IMAGE_TAG}"; doquay.io/ai-openshell
+             "quay.io/ai-openshell/sandbox:${OPENSHELL_IMAGE_TAG}"; do
     echo "trying $img ..."
     if extract_from_image "$img"; then got=1; break; fi
   done
