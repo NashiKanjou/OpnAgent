@@ -77,7 +77,7 @@ RUN set -e; \
 # (0.19.0) is a v2026.7.20-era build carrying a dashboard bug — sessions
 # page never leaves "loading" — reproduced against hermes directly with
 # our stack fully bypassed, which is why PyPI stays off the table.
-ARG HERMES_REF=v0.23.3
+ARG HERMES_REF=v0.23.5
 RUN set -e; \
     git clone --depth 1 --branch "${HERMES_REF}" \
       https://github.com/NousResearch/hermes-agent.git /opt/hermes; \
@@ -142,7 +142,7 @@ RUN set -e; \
 
 
 # ============================================================
-# Hermes frontend build (official v0.23.3 pipeline)
+# Hermes frontend build (official v0.23.5 pipeline)
 # ============================================================
 
 ENV HERMES_WEB_DIST=/opt/hermes/hermes_cli/web_dist \
