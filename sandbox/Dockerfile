@@ -103,7 +103,7 @@ RUN set -e; \
 # Pinned to a release tag (GHCR images exist too, but we run inside OUR
 # sandbox image, not a sidecar — a sidecar would run tools outside the
 # OpenShell policy boundary, their two-container limitation #681).
-ARG HERMES_WEBUI_REF=v0.52.723
+ARG HERMES_WEBUI_REF=v0.52.741
 RUN set -e; \
     git clone --depth 1 --branch "${HERMES_WEBUI_REF}" \
       https://github.com/nesquena/hermes-webui.git /opt/hermes-webui; \
