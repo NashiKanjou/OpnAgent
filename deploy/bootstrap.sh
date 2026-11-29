@@ -63,8 +63,8 @@ if [ ! -x "$SUPERVISOR_BIN" ]; then
   }
 
   got=0
-  for img in "quay.io/ai-openshell/openshell/supervisor:${OPENSHELL_IMAGE_TAG}" \
-             "quay.io/ai-openshell/openshell/sandbox:${OPENSHELL_IMAGE_TAG}"; do
+  for img in "quay.io/ai-openshell/supervisor:${OPENSHELL_IMAGE_TAG}" \
+             "quay.io/ai-openshell/sandbox:${OPENSHELL_IMAGE_TAG}"; doquay.io/ai-openshell
     echo "trying $img ..."
     if extract_from_image "$img"; then got=1; break; fi
   done
@@ -109,7 +109,7 @@ if [ ! -f "$TLS_DIR/jwt/signing.pem" ]; then
   # ownership when the image USER is numeric (distroless: 65532); otherwise
   # (root / named user) run as root — root can chmod anything, and the
   # alpine pass below still makes the files readable for the gateway.
-  GW_IMG="quay.io/ai-openshell/openshell/gateway:${OPENSHELL_IMAGE_TAG}"
+  GW_IMG="quay.io/ai-openshell/gateway:${OPENSHELL_IMAGE_TAG}"
   CUSER="$(docker inspect --format '{{.Config.User}}' "$GW_IMG" 2>/dev/null || true)"
   CUID="${CUSER%%:*}"
   RUN_AS=()
