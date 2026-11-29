@@ -9,7 +9,7 @@ cd "$(dirname "$0")"
 ROOT="$(cd .. && pwd)"
 SUPERVISOR_DIR="${OPN_STATE_DIR:-$HOME/openshell}/supervisor"
 SUPERVISOR_BIN="$SUPERVISOR_DIR/openshell-sandbox"
-OPENSHELL_IMAGE_TAG="${OPENSHELL_IMAGE_TAG:-0.1.9}"
+OPENSHELL_IMAGE_TAG="${OPENSHELL_IMAGE_TAG:-0.1.10}"
 
 echo "== OpnAgent bootstrap =="
 
@@ -63,8 +63,8 @@ if [ ! -x "$SUPERVISOR_BIN" ]; then
   }
 
   got=0
-  for img in "ghcr.io/nvidia/openshell/supervisor:${OPENSHELL_IMAGE_TAG}" \
-             "ghcr.io/nvidia/openshell/sandbox:${OPENSHELL_IMAGE_TAG}"; do
+  for img in "quay.io/ai-openshell/openshell/supervisor:${OPENSHELL_IMAGE_TAG}" \
+             "quay.io/ai-openshell/openshell/sandbox:${OPENSHELL_IMAGE_TAG}"; do
     echo "trying $img ..."
     if extract_from_image "$img"; then got=1; break; fi
   done
@@ -74,7 +74,7 @@ if [ ! -x "$SUPERVISOR_BIN" ]; then
     echo "images did not carry the binary; downloading release tarball..."
     # Pinned like launcher/Dockerfile's CLI download; bump with the CLI.
     TB="openshell-sandbox-${ARCH}-unknown-linux-musl.tar.gz"
-    URL="${OPN_RELEASE_BASE:-https://github.com/NVIDIA/OpenShell/releases/download/v0.1.4/$TB}"
+    URL="${OPN_RELEASE_BASE:-https://github.com/ai-openshell/openshell/releases/download/v0.1.10/$TB}"
     TMP="$(mktemp -d)"
     curl -fsSL "$URL" -o "$TMP/$TB" && tar -xzf "$TMP/$TB" -C "$TMP" \
       && find "$TMP" -name openshell-sandbox -type f \
@@ -109,7 +109,7 @@ if [ ! -f "$TLS_DIR/jwt/signing.pem" ]; then
   # ownership when the image USER is numeric (distroless: 65532); otherwise
   # (root / named user) run as root — root can chmod anything, and the
   # alpine pass below still makes the files readable for the gateway.
-  GW_IMG="ghcr.io/nvidia/openshell/gateway:${OPENSHELL_IMAGE_TAG}"
+  GW_IMG="quay.io/ai-openshell/openshell/gateway:${OPENSHELL_IMAGE_TAG}"
   CUSER="$(docker inspect --format '{{.Config.User}}' "$GW_IMG" 2>/dev/null || true)"
   CUID="${CUSER%%:*}"
   RUN_AS=()
