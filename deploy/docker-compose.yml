@@ -18,7 +18,7 @@ services:
     restart: "no"
 
   gateway:
-    image: ghcr.io/nvidia/openshell/gateway:${OPENSHELL_IMAGE_TAG:-latest}
+    image: quay.io/ai-openshell/openshell/gateway:${OPENSHELL_IMAGE_TAG:-latest}
     container_name: openshell-gateway
     restart: unless-stopped
     depends_on:
