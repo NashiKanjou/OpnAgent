@@ -5,7 +5,7 @@ else still edits these files on the host).
 File names use underscores only (no spaces, whitelist/blacklist are one
 word): "LLM_Porting_Map.json", "url_whitelist.json", "url_blacklist.json",
 "python_pkg_whitelist.json", "python_pkg_blacklist.json", "users.json",
-"listen.json".
+"listen.json", "env.json".
 """
 
 from __future__ import annotations
@@ -28,6 +28,14 @@ F_PKG_WL = "python_pkg_whitelist.json"
 F_PKG_BL = "python_pkg_blacklist.json"
 F_USERS = "users.json"
 F_LISTEN = "listen.json"
+F_ENV = "env.json"
+
+# Harness-reserved env names. Everything the launcher/entrypoint itself
+# sets arrives via compose or OPN_SHIM_SPEC/OPN_DEFAULT_INDEX (and, as of
+# this change, OPN_EXTRA_ENV) — letting a file override them would get
+# silently ignored or, worse, corrupt the create-time contract. Keys with
+# this prefix are rejected with a message naming them.
+_ENV_RESERVED_PREFIX = "OPN_"
 
 # Every key an LLM_Porting_Map entry understands. "provider" is accepted
 # (warned about separately by load_config) so it does not double-report
@@ -128,6 +136,11 @@ class OpnConfig:
     # gate exposure on users.json, and to surface staleness on /status.
     listen_host: str = LISTEN_DEFAULT_HOST
     listen_port: int = LISTEN_DEFAULT_PORT
+    # User-configured env vars (env.json "environment") injected into the
+    # sandbox at create time — like OPN_SHIM_SPEC this is a create-time
+    # contract, so it is part of the skip-recreate hash and a change
+    # rebuilds the sandbox (backup/restore carries the workspace).
+    environment: dict[str, str] = field(default_factory=dict)
     warnings: list[str] = field(default_factory=list)
 
 
@@ -252,6 +265,42 @@ def url_wl_bad(items: list[str]) -> list[str]:
         except ConfigError:
             bad.append(i)
     return bad
+
+
+def _parse_environment() -> dict[str, str]:
+    """env.json: {"environment": {"VAR": "value", ...}}.
+
+    Absent file = no vars (like listen.json). Strings only — an env var
+    without a real value in shell-speak is a mistake we can name. Keys
+    must be shell-ish identifiers and may not use the reserved OPN_*
+    prefix (the launcher's own contract lives there)."""
+    raw = _read_json(F_ENV)
+    if raw is None:
+        return {}
+    if not isinstance(raw, dict):
+        raise ConfigError(f"{F_ENV}: expected an object with an 'environment' key")
+    env = raw.get("environment", {})
+    if not isinstance(env, dict):
+        raise ConfigError(f"{F_ENV}: 'environment' must be an object")
+    out: dict[str, str] = {}
+    for k, v in env.items():
+        if not isinstance(k, str):
+            raise ConfigError(f"{F_ENV}: invalid key {k!r} (want a string)")
+        if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", k):
+            raise ConfigError(
+                f"{F_ENV}: {k!r} is not a valid variable name "
+                f"(want [A-Za-z_][A-Za-z0-9_]*)")
+        if k.startswith(_ENV_RESERVED_PREFIX):
+            raise ConfigError(
+                f"{F_ENV}: {k!r} is reserved — OPN_* is the launcher/"
+                f"entrypoint contract (OPN_SHIM_SPEC/OPN_EXTRA_ENV/...); "
+                f"pick another name")
+        if not isinstance(v, str):
+            raise ConfigError(f"{F_ENV}: {k}: value must be a string")
+        if "\x00" in v:
+            raise ConfigError(f"{F_ENV}: {k}: value must not contain NUL")
+        out[k] = v
+    return out
 
 
 def _parse_listen() -> tuple[str, int]:
@@ -510,6 +559,7 @@ def load_config() -> OpnConfig:
             "grant one.")
 
     listen_host, listen_port = _parse_listen()
+    environment = _parse_environment()
     if not _is_loopback(listen_host):
         if not users_enabled:
             raise ConfigError(
@@ -531,4 +581,5 @@ def load_config() -> OpnConfig:
                      pkg_wl=pkg_wl, pkg_bl=pkg_bl,
                      users_enabled=users_enabled, users=users,
                      listen_host=listen_host, listen_port=listen_port,
+                     environment=environment,
                      warnings=warnings)

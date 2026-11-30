@@ -13,6 +13,9 @@
 #   below; "provider" is the hermes-side provider name, default opn<N>)
 #   OPN_DEFAULT_INDEX   which entry hermes uses by default (default 0)
 #   HERMES_PORT         web UI port (default 9119)
+#   OPN_EXTRA_ENV       JSON object of user-configured env (env.json),
+#                       exported below so agent tools and code-server see
+#                       them (validated shapes: identifiers, string values)
 set -euo pipefail
 
 SHIM_DIR=/opt/opnagent/shim
@@ -27,6 +30,39 @@ if [ -z "${OPN_SHIM_SPEC:-}" ]; then
 fi
 
 export _SPEC="$(printf '%s' "$OPN_SHIM_SPEC" | base64 -d)"
+
+# User-configured env baked in at sandbox create (env.json). Export via
+# single-key pairs; values pass through unexpanded (no shell eval).
+# Anything malformed is logged and skipped — a bad entry must never take
+# down the whole sandbox boot.
+EXTRA_ENV_JSON="${OPN_EXTRA_ENV:-}"
+if [ -n "$EXTRA_ENV_JSON" ]; then
+  N=0
+  while IFS=$'\x01' read -r k v; do
+    if [ -n "$k" ]; then
+      export "$k=$v"
+      N=$((N + 1))
+    fi
+  done < <(python3 - <<'PY'
+import json, os, re, sys
+try:
+    obj = json.loads(os.environ["OPN_EXTRA_ENV"])
+except Exception as e:
+    print(f"OPN_EXTRA_ENV: not valid JSON ({e}); ignoring", file=sys.stderr)
+    sys.exit(0)
+if not isinstance(obj, dict):
+    print("OPN_EXTRA_ENV: not an object; ignoring", file=sys.stderr)
+    sys.exit(0)
+for k, v in obj.items():
+    # Defense in depth: keys already validated in config.py, but a
+    # hand-crafted OPN_EXTRA_ENV must not override the launcher's
+    # contract names either.
+    if isinstance(k, str) and not k.startswith("OPN_") and isinstance(v, str) and re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", k) and "\x00" not in v and "\x01" not in v:
+        print(f"{k}\x01{v}")
+PY
+)
+  log "user env: $N var(s) exported"
+fi
 
 # Start one shim per mapping entry; wait for each listen port.
 mapfile -t LINES < <(python3 - <<'PY'

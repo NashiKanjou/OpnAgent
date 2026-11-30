@@ -81,6 +81,7 @@ curl http://127.0.0.1:8000/status     # {"ready": true, ...}
 | `python_pkg_blacklist.json` | 同上 | `deny_rules` 擋 `/simple/<pkg>/`、`/json/<pkg>`(deny 勝 allow)。**`/admin/reload`** |
 | `users.json` | `{"enabled":bool,"user-list":[{"username","passkey"[,"role"]}]}` | launcher 登入頁 + 8 小時簽名 cookie;passkey 為 64 位 hex 時視為 SHA-256 hash,否則明文。選填 `role`=`admin`/`user`(缺省 `admin`,相容舊檔):admin 登入落 `/admin` 主控台(熱更新名單/編輯名單 JSON/管理使用者),`user` 登入直達 hermes、進不去 `/admin`。Web 上新增的帳號固定 `user`,**role 僅能直接在檔案裡改**;web 管理可新增/改 passkey/刪除,但不可刪最後一個 admin。改檔要重啟,經主控台改則即時生效 |
 | `listen.json` | `{"listen_url":"<host>[:port]"}` | web 入口的宿主綁定(預設 `127.0.0.1:8000`,走 ssh -L)。改成 `0.0.0.0:8000` 或內網 IP(如 `192.168.1.50:8000`)即可讓其他電腦直接連、免 ssh。**生效要重跑 `bash deploy/bootstrap.sh`**(把值鏡像進 `deploy/.env`,compose 的 host 綁定從那讀,`up -d launcher` 重建容器;改動只 restart 不會換綁定)。防線:users.json 登入未啟用時,launcher 直接拒起非 loopback 綁定;http 明文本質不變,長期給群組用仍建議 TLS reverse proxy。gateway :8080 不受影響,永遠 127.0.0.1 |
+| `env.json` | `{"environment":{"VAR":"value",...}}` | 使用者自填的環境變數,以 `OPN_EXTRA_ENV` 單一 env 註入沙箱 create 階段(entrypoint 解包後 export,agent 與 code-server 皆見)。字串值、名稱必須是識別符(`[A-Za-z_][A-Za-z0-9_]*`);reserved `OPN_*` 前綴一律拒絕(launcher/entrypoint 自身契約);空值/空檔案 = 無變數;**create 期 contract(進 fingerprint),改動重建沙箱**(hermes 資料走 backup/restore)。真 key 不要寫進來——真 key 走 gateway + `LLM_Porting_Map.json`。chmod 600 config/ 保護同上(見上方警語) |
 
 **Web 主控台 `/admin`(admin 角色限定)**:admin 登入後落地此頁(一般
 `user` 直達 hermes、進不來)。四個功能:**進入 Hermes**、**熱更新名單**、
@@ -118,12 +119,13 @@ LLM_Porting_Map(真 key)與 listen.json **永不進瀏覽器**、不可線上改
 其余設定檔改動後:`docker compose -f deploy/docker-compose.yml restart launcher`
 (profile/provider 冪等重試)。改 launcher **程式碼**則要
 `up -d --build launcher`(restart 不會重 build 映像)。`listen.json` 是例外,
-见上表要重跑 bootstrap + `up -d launcher`。
+见上表要重跑 bootstrap + `up -d launcher`。`env.json` 是例外:它進 fingerprint,
+改動會觸發沙箱重建(launcher 自動 backup/restore hermes 資料)。
 
-**沙箱重建的 hermes 資料保護**(LLM_Porting_Map 等 create 期欄位改動必須重建
-沙箱——`OPN_SHIM_SPEC` 是 create 時注入的 env,跑著的沙箱改不了;而
+**沙箱重建的 hermes 資料保護**(LLM_Porting_Map/env.json 等 create 期欄位改動必須重建
+沙箱——`OPN_SHIM_SPEC`/`OPN_EXTRA_ENV` 是 create 時注入的 env,跑著的沙箱改不了;而
 `sandbox delete` 連 compute 帶 workspace 一併清除):
-- **spec 沒變就不重建**:launcher 每次啟動比對「镜像+shim spec+providers+policy」
+- **spec 沒變就不重建**:launcher 每次啟動比對「镜像+shim spec+providers+policy+environment」
   雜湊(存宿主 `backups/applied-spec.json`)與目前運行中的沙箱,相同 → 原地保留,
   零中斷。改 launcher 程式碼重啟、重跑 `up -d` 都走這條。
 - **要重建就自動搬**:刪除前經 exec 通道把 `~/.hermes`(對話/會話)+ `~/workspace`

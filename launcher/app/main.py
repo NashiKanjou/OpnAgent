@@ -268,6 +268,9 @@ def sandbox_spec_hash(cfg: OpnConfig) -> str:
         "policy": policy_yaml(cfg),
         "providers": [provider_name(e) for e in cfg.llm_map],
         "profiles": [profile_yaml(e) for e in cfg.llm_map],
+        # env.json bakes env vars at create — like the spec, a change
+        # must invalidate the skip-recreate decision.
+        "environment": cfg.environment,
     }, sort_keys=True)
     return hashlib.sha256(payload.encode()).hexdigest()
 
@@ -590,6 +593,12 @@ async def recreate_sandbox(cfg: OpnConfig) -> str:
             "--from", SANDBOX_IMAGE, "--policy", policy_path,
             "--expose", str(HERMES_PORT),
             "--env", f"OPN_SHIM_SPEC={spec_b64}"]
+    # User-configured env from env.json — single JSON env var; the
+    # entrypoint unpacks it (same create-time contract as OPN_SHIM_SPEC).
+    if cfg.environment:
+        args += ["--env",
+                 "OPN_EXTRA_ENV=" + json.dumps(cfg.environment,
+                                              ensure_ascii=False)]
     for e in cfg.llm_map:
         args += ["--provider", provider_name(e)]
     args += ["--", "/opt/opnagent/entrypoint.sh"]
