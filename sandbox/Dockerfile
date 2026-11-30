@@ -200,6 +200,28 @@ RUN set -eu; \
     echo "Hermes frontend build OK"
 
 
+# code-server (browser VS Code) — the dev-branch launcher integration mounts
+# it at /codeserver/* behind the same users.json login gate (see
+# launcher/app/main.py _expose_code_server and deploy/docker-compose.yml
+# OPN_CODESERVER_*). Bundled node binary, so the sandbox's node is not
+# needed here. Kept OUTSIDE the persistent workspace (~/workspace) on
+# purpose: the backup zips (`.hermes` + `workspace`, re-materialised on
+# sandbox recreate) would otherwise carry ~250 MB of it. Pinned by exact
+# version + sha256 — bump both together.
+ARG CODE_SERVER_VERSION=4.146.0
+ARG CODE_SERVER_SHA256=cf7e82ca5fe1df664d43a43d900c3c9710f8f3403a5e8d0e18f6a12d10d7401b
+RUN set -e; \
+    curl -fsSLo /tmp/code-server.tar.gz \
+      "https://github.com/coder/code-server/releases/download/v${CODE_SERVER_VERSION}/code-server-${CODE_SERVER_VERSION}-linux-amd64.tar.gz"; \
+    echo "${CODE_SERVER_SHA256}  /tmp/code-server.tar.gz" | sha256sum -c -; \
+    mkdir -p /opt/code-server; \
+    tar -xzf /tmp/code-server.tar.gz -C /tmp; \
+    cp -a "/tmp/code-server-${CODE_SERVER_VERSION}-linux-amd64/." /opt/code-server/; \
+    rm -rf /tmp/code-server.tar.gz "/tmp/code-server-${CODE_SERVER_VERSION}-linux-amd64"; \
+    chmod -R a+rX /opt/code-server; \
+    /opt/code-server/bin/code-server --version
+
+
 # No explicit --uid: the ubuntu base already ships an `ubuntu` user at uid 1000.
 # OpenShell only requires non-root; our policies bind binaries by PATH, not uid.
 RUN useradd --create-home --shell /bin/bash opn

@@ -95,14 +95,18 @@ services:
       # Set the port to enable (0 = off). OPN_CODESERVER_CMD is exec'd in
       # the sandbox login shell every launcher bootstrap (pgrep-guarded,
       # idempotent). --abs-proxy-base-path must match OPN_CODESERVER_PREFIX.
+      # The binary is baked into the sandbox image at /opt/code-server (see
+      # sandbox/Dockerfile); --auth password keeps code-server's own login
+      # as the service-layer second factor behind the users.json gate.
+      # Bind 127.0.0.1 — service expose reaches loopback; 0.0.0.0 is wrong.
       OPN_CODESERVER_PORT: "8080"
       OPN_CODESERVER_PREFIX: codeserver
       OPN_CODESERVER_CMD: >-
         pgrep -f "code-server --bind-addr" >/dev/null 2>&1 ||
-        setsid /home/opn/workspace/.local/code-server/bin/code-server
-        --bind-addr 0.0.0.0:8080 --auth password
+        setsid /opt/code-server/bin/code-server
+        --bind-addr 127.0.0.1:8080 --auth password
         --abs-proxy-base-path /codeserver --trusted-origins "*"
-        /home/opn/workspace/workspace
+        /home/opn/workspace
         >>/home/opn/workspace/.hermes/cache/scratch/code-server.log 2>&1 &
       # Set a fixed secret to keep sessions across restarts:
       # OPN_SESSION_SECRET: <64-hex>

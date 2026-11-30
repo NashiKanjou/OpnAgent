@@ -191,6 +191,29 @@ ldconfig 讓系統 python3 的 stdlib sqlite3 載到新庫;build 最後一行 as
 --build-arg HERMES_REF=<tag> sandbox` 後重啟 launcher(目前 v0.22.2;
 版本標籤與日期標籤皆可,`git ls-remote --tags` 可查)。
 
+## Browser VS Code(code-server)
+
+dev 分支內建的特色功能,在 sandbox 內啟動 code-server(瀏覽器版 VS Code),
+由 launcher 以 `/codeserver/*` 前綴掛載代理,置於同一個 users.json 登入閘門
+之後(HTTP 與 WebSocket 皆走)。
+
+- 映像內已烤好 code-server 4.146.0(`sandbox/Dockerfile`,pin exact 版本+sha256,
+  binary 位於 `/opt/code-server`,不落在持久 workspace 內;`.local/code-server`
+  路徑是錯誤的舊例子,勿再使用)
+- `deploy/docker-compose.yml` 控管三項環境變數:
+  - `OPN_CODESERVER_PORT`:埠號(0 = 完全關閉;預設 8080)
+  - `OPN_CODESERVER_PREFIX`:掛載前綴(預設 `codeserver`)
+  - `OPN_CODESERVER_CMD`:sandbox login shell 中 pgrep-guarded、`setsid` 啟動的
+    命令,bind `127.0.0.1:<port>`,`--abs-proxy-base-path` 必須與 prefix 一致
+    (`/codeserver`);service expose 走 loopback,請勿 bind 0.0.0.0
+- code-server 自己的密碼(`--auth password`)在首次啟動時隨機產生並寫入
+  `~/.config/code-server/config.yaml`(**不在** backup/restore 的備份集合內,
+  sandbox 重建後密碼會變);登入畫面為「users.json 帳密 → code-server 密碼」兩層
+- launcher 每次 bootstrap 都會 `service expose <sandbox> <port> cs`,/codeserver/*
+  路由 strip 前綴後代理;啟動失敗會 degrade 到 503(主 entry point 不受影響)
+- 對外:瀏覽器打 `http://<host>:8000/codeserver/` → 輸入 users.json 帳密 →
+  再輸入 code-server 密碼
+
 ## 驗證清單
 
 ```bash
