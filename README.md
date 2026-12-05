@@ -75,12 +75,13 @@ curl http://127.0.0.1:8000/status     # {"ready": true, ...}
 | 檔案 | 格式 | 效果 |
 |---|---|---|
 | `LLM_Porting_Map.json` | `{"<http(s)://url>": {"key","inner-port","inner-key"[,"model"][,"context-length"][,"catalog-provider"][,"protocol"]}}` 或陣列 `[{"url":"<http(s)://url>","key",...}, ...]` | 每組生成 provider profile + 沙箱內 shim;**一服務雙協定**(同一 host:port 同時支援 OpenAI 與 Anthropic 線格式)請用陣列式寫兩筆同 url 條目(`protocol`/`inner-port`/`inner-key` 各一,hermes 端自動命名 OpnAgentAPI&lt;index&gt;,`provider` 欄位會被忽略並警告)——物件式同 url 只能出現一次,重複鍵**啟動直接報錯**(JSON 重複鍵只會靜默保留最後一筆);真 key 進 gateway,沙箱只有 inner-port + fake key(不可重複 port)。建議 https;http 可用但真 key 在 supervisor→上游段為明文(啟動時會警告)。選填 `model`=該端點的模型 id,會預配置進沙箱 hermes(見下);選填 `context-length`(整數 tokens)=寫進 hermes config.yaml **兩處**(model.context_length + 該組 providers.opnN 條目),hermes 直接採用作 step 0、**跳過網路 probe**,消除「Could not determine/fallback 256,000」訊息,`/model` 切組也適用;選填 `catalog-provider`=上游轉售的真實厂商 id(如 `openai`),讓 hermes 用 models.dev 目錄查 metadata/context(僅 metadata,不影響路由);選填 `protocol`=`openai`(預設)/`anthropic`——`anthropic` 表示該組走 Anthropic Messages 線格式(`/v1/messages`,適合 Anthropic 官方或转售 relay),該組 hermes 改用 `transport: anthropic_messages`(hermes 真源码 `_API_MODE_ALIASES` 規範名),fake key 由客户端改放 `x-api-key` header,shim 兩種(Bearer/x-api-key)都驗;出口**仍統一** `Authorization: Bearer <placeholder>`(Anthropic 原生與多數 relay 亦收 Bearer),尚未接 OpenShell 對 `x-api-key` 的出口注入(只收 `x-api-key` 的 relay 需先驗證 profile `auth_style`/`header_name` 支援)。改動要重啟 launcher(進 fingerprint) |
-| `url_whitelist.json` | `{"enabled":bool,"list":["host",...]}` | 逐 host 網路 allow(支援 `*.example.com` 萬用字元,至少三段);自動附加 pypi。**改後 `/admin/reload` 免重啟**(見下) |
+| `url_whitelist.json` | `{"enabled":bool,"list":["host[:port]",...]}` | 逐 host 網路 allow(支援 `*.example.com` 萬用字元,至少三段);自動附加 pypi。條目可帶 `:port`——不寫=80+443(同現行);寫 80/443=只準該單一端口;其他端口(如 `192.168.1.50:22`)=原生 TCP 規則(`tls: skip` 純中繼,不做請求審查),沙箱已預裝 `ssh`/`telnet`/`nc` 供此用途(規則同時綁定這些執行檔路徑)。僅 TCP:**`ping`(ICMP)不支援**,OpenShell 政策沒有 ICMP 概念。黑名單剔除以**不帶端口的 host** 比對(黑 `evil.example.com` 會剔掉白單的 `evil.example.com:22`)。**數字條目**(bare IPv4 或 CIDR,如 `192.168.1.171`、`10.0.0.0/8:22`)渲染為 hostless `allowed_ips` 端點——OpenShell 連線層採 DNS 佔位位址制,`host: <IP>` 規則對直連 IP 永不命中,官方對 raw-IP 目的的表達式就是 allowed_ips。**防呆(啟動報錯,不靜默放行)**:IP 萬用字元(`192.168.1.*`,政策萬用字元比 DNS 名不比位址,請改寫 CIDR)、`0.0.0.0/0`/loopback/link-local(127.x、169.254.x——OpenShell 從不放行此類出口,規則收了也是全擋,沙箱內服務免規則、宿主服務請用 `host.openshell.internal`)、以及白名單條目與 LLM map 端點**同 host:port** 且呈 `tls: skip` 形(同 host+port 端點必須同 tls,OpenShell 會整份政策拒絕)。IPv6 不支援(冒號與端口語法衝突)。**改後 `/admin/reload` 免重啟**(見下) |
 | `url_blacklist.json` | 同上 | **語意四象限**:白T黑T=白名單減黑名單(黑名單剔除同名白名單條目);白T黑F=只準白名單;白F黑T=**全關閉**(見下,非「全開放」);白F黑F=全關閉(僅 pypi+LLM 映射)。**防呆**:黑名單條目落在白名單萬用字元涵蓋範圍 → **啟動直接報錯**(無法逐 host 擋,拒絕靜默放行,請把該萬用字元改列明確 host)。**`/admin/reload`** |
 | `python_pkg_whitelist.json` | `{"enabled":bool,"list":["pkg",...]}` | 僅 allow `pypi.org/simple/<pkg>/`;其他套件 pip 無法解析(強制)。**`/admin/reload`** |
 | `python_pkg_blacklist.json` | 同上 | `deny_rules` 擋 `/simple/<pkg>/`、`/json/<pkg>`(deny 勝 allow)。**`/admin/reload`** |
 | `users.json` | `{"enabled":bool,"user-list":[{"username","passkey"[,"role"]}]}` | launcher 登入頁 + 8 小時簽名 cookie;passkey 為 64 位 hex 時視為 SHA-256 hash,否則明文。選填 `role`=`admin`/`user`(缺省 `admin`,相容舊檔):admin 登入落 `/admin` 主控台(熱更新名單/編輯名單 JSON/管理使用者),`user` 登入直達 hermes、進不去 `/admin`。Web 上新增的帳號固定 `user`,**role 僅能直接在檔案裡改**;web 管理可新增/改 passkey/刪除,但不可刪最後一個 admin。改檔要重啟,經主控台改則即時生效 |
 | `listen.json` | `{"listen_url":"<host>[:port]"}` | web 入口的宿主綁定(預設 `127.0.0.1:8000`,走 ssh -L)。改成 `0.0.0.0:8000` 或內網 IP(如 `192.168.1.50:8000`)即可讓其他電腦直接連、免 ssh。**生效要重跑 `bash deploy/bootstrap.sh`**(把值鏡像進 `deploy/.env`,compose 的 host 綁定從那讀,`up -d launcher` 重建容器;改動只 restart 不會換綁定)。防線:users.json 登入未啟用時,launcher 直接拒起非 loopback 綁定;http 明文本質不變,長期給群組用仍建議 TLS reverse proxy。gateway :8080 不受影響,永遠 127.0.0.1 |
+| `env.json` | `{"environment":{"VAR":"value",...}}` | 使用者自填的環境變數,以 `OPN_EXTRA_ENV` 單一 env 註入沙箱 create 階段(entrypoint 解包後 export,agent 與 code-server 皆見)。字串值、名稱必須是識別符(`[A-Za-z_][A-Za-z0-9_]*`);reserved `OPN_*` 前綴一律拒絕(launcher/entrypoint 自身契約);空值/空檔案 = 無變數;**create 期 contract(進 fingerprint),改動重建沙箱**(hermes 資料走 backup/restore)。真 key 不要寫進來——真 key 走 gateway + `LLM_Porting_Map.json`。chmod 600 config/ 保護同上(見上方警語) |
 
 **Web 主控台 `/admin`(admin 角色限定)**:admin 登入後落地此頁(一般
 `user` 直達 hermes、進不來)。四個功能:**進入 Hermes**、**熱更新名單**、
@@ -118,12 +119,13 @@ LLM_Porting_Map(真 key)與 listen.json **永不進瀏覽器**、不可線上改
 其余設定檔改動後:`docker compose -f deploy/docker-compose.yml restart launcher`
 (profile/provider 冪等重試)。改 launcher **程式碼**則要
 `up -d --build launcher`(restart 不會重 build 映像)。`listen.json` 是例外,
-见上表要重跑 bootstrap + `up -d launcher`。
+见上表要重跑 bootstrap + `up -d launcher`。`env.json` 是例外:它進 fingerprint,
+改動會觸發沙箱重建(launcher 自動 backup/restore hermes 資料)。
 
-**沙箱重建的 hermes 資料保護**(LLM_Porting_Map 等 create 期欄位改動必須重建
-沙箱——`OPN_SHIM_SPEC` 是 create 時注入的 env,跑著的沙箱改不了;而
+**沙箱重建的 hermes 資料保護**(LLM_Porting_Map/env.json 等 create 期欄位改動必須重建
+沙箱——`OPN_SHIM_SPEC`/`OPN_EXTRA_ENV` 是 create 時注入的 env,跑著的沙箱改不了;而
 `sandbox delete` 連 compute 帶 workspace 一併清除):
-- **spec 沒變就不重建**:launcher 每次啟動比對「镜像+shim spec+providers+policy」
+- **spec 沒變就不重建**:launcher 每次啟動比對「镜像+shim spec+providers+policy+environment」
   雜湊(存宿主 `backups/applied-spec.json`)與目前運行中的沙箱,相同 → 原地保留,
   零中斷。改 launcher 程式碼重啟、重跑 `up -d` 都走這條。
 - **要重建就自動搬**:刪除前經 exec 通道把 `~/.hermes`(對話/會話)+ `~/workspace`
@@ -190,6 +192,29 @@ ldconfig 讓系統 python3 的 stdlib sqlite3 載到新庫;build 最後一行 as
 政策上唯讀)+ `pip install -e`。換版:`docker build -t opnagent-sandbox:latest
 --build-arg HERMES_REF=<tag> sandbox` 後重啟 launcher(目前 v0.22.2;
 版本標籤與日期標籤皆可,`git ls-remote --tags` 可查)。
+
+## Browser VS Code(code-server)
+
+dev 分支內建的特色功能,在 sandbox 內啟動 code-server(瀏覽器版 VS Code),
+由 launcher 以 `/codeserver/*` 前綴掛載代理,置於同一個 users.json 登入閘門
+之後(HTTP 與 WebSocket 皆走)。
+
+- 映像內已烤好 code-server 4.146.0(`sandbox/Dockerfile`,pin exact 版本+sha256,
+  binary 位於 `/opt/code-server`,不落在持久 workspace 內;`.local/code-server`
+  路徑是錯誤的舊例子,勿再使用)
+- `deploy/docker-compose.yml` 控管三項環境變數:
+  - `OPN_CODESERVER_PORT`:埠號(0 = 完全關閉;預設 8080)
+  - `OPN_CODESERVER_PREFIX`:掛載前綴(預設 `codeserver`)
+  - `OPN_CODESERVER_CMD`:sandbox login shell 中 pgrep-guarded、`setsid` 啟動的
+    命令,bind `127.0.0.1:<port>`,`--abs-proxy-base-path` 必須與 prefix 一致
+    (`/codeserver`);service expose 走 loopback,請勿 bind 0.0.0.0
+- code-server 自己的密碼(`--auth password`)在首次啟動時隨機產生並寫入
+  `~/.config/code-server/config.yaml`(**不在** backup/restore 的備份集合內,
+  sandbox 重建後密碼會變);登入畫面為「users.json 帳密 → code-server 密碼」兩層
+- launcher 每次 bootstrap 都會 `service expose <sandbox> <port> cs`,/codeserver/*
+  路由 strip 前綴後代理;啟動失敗會 degrade 到 503(主 entry point 不受影響)
+- 對外:瀏覽器打 `http://<host>:8000/codeserver/` → 輸入 users.json 帳密 →
+  再輸入 code-server 密碼
 
 ## 驗證清單
 

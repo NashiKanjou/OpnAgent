@@ -18,9 +18,15 @@ ENV DEBIAN_FRONTEND=noninteractive \
 # build-essential/python3-dev: without their uv.lock we resolve
 # hermes' [all] extra with plain pip, and a dep occasionally sdist-builds.
 # (Their [matrix] extra — the one needing libolm — we do not carry.)
+# openssh-client/inetutils-telnet/netcat-openbsd: LAN clients for the
+# whitelist's host:<port> native-TCP rules (launcher/app/policy.py
+# _tcp_binaries binds their exact paths). Baked here — the agent cannot
+# apt-install at runtime (no mirror in the whitelist, and binaries are
+# policy-bound by path).
 RUN apt-get update && apt-get install -y --no-install-recommends \
         python3 python3-venv python3-pip python3-dev build-essential \
         ca-certificates curl git ripgrep jq \
+        openssh-client inetutils-telnet netcat-openbsd \
     && rm -rf /var/lib/apt/lists/*
 
 # SQLite, pinned: ubuntu bases ship a libsqlite3 hermes blacklists at
@@ -71,7 +77,7 @@ RUN set -e; \
 # (0.19.0) is a v2026.7.20-era build carrying a dashboard bug — sessions
 # page never leaves "loading" — reproduced against hermes directly with
 # our stack fully bypassed, which is why PyPI stays off the table.
-ARG HERMES_REF=v0.23.3
+ARG HERMES_REF=v0.23.5
 RUN set -e; \
     git clone --depth 1 --branch "${HERMES_REF}" \
       https://github.com/NousResearch/hermes-agent.git /opt/hermes; \
@@ -97,7 +103,7 @@ RUN set -e; \
 # Pinned to a release tag (GHCR images exist too, but we run inside OUR
 # sandbox image, not a sidecar — a sidecar would run tools outside the
 # OpenShell policy boundary, their two-container limitation #681).
-ARG HERMES_WEBUI_REF=v0.52.723
+ARG HERMES_WEBUI_REF=v0.52.741
 RUN set -e; \
     git clone --depth 1 --branch "${HERMES_WEBUI_REF}" \
       https://github.com/nesquena/hermes-webui.git /opt/hermes-webui; \
@@ -136,7 +142,7 @@ RUN set -e; \
 
 
 # ============================================================
-# Hermes frontend build (official v0.23.3 pipeline)
+# Hermes frontend build (official v0.23.5 pipeline)
 # ============================================================
 
 ENV HERMES_WEB_DIST=/opt/hermes/hermes_cli/web_dist \
@@ -192,6 +198,28 @@ RUN set -eu; \
     rm -rf /opt/products /tmp/hermes-icons; \
     \
     echo "Hermes frontend build OK"
+
+
+# code-server (browser VS Code) — the dev-branch launcher integration mounts
+# it at /codeserver/* behind the same users.json login gate (see
+# launcher/app/main.py _expose_code_server and deploy/docker-compose.yml
+# OPN_CODESERVER_*). Bundled node binary, so the sandbox's node is not
+# needed here. Kept OUTSIDE the persistent workspace (~/workspace) on
+# purpose: the backup zips (`.hermes` + `workspace`, re-materialised on
+# sandbox recreate) would otherwise carry ~250 MB of it. Pinned by exact
+# version + sha256 — bump both together.
+ARG CODE_SERVER_VERSION=4.146.0
+ARG CODE_SERVER_SHA256=cf7e82ca5fe1df664d43a43d900c3c9710f8f3403a5e8d0e18f6a12d10d7401b
+RUN set -e; \
+    curl -fsSLo /tmp/code-server.tar.gz \
+      "https://github.com/coder/code-server/releases/download/v${CODE_SERVER_VERSION}/code-server-${CODE_SERVER_VERSION}-linux-amd64.tar.gz"; \
+    echo "${CODE_SERVER_SHA256}  /tmp/code-server.tar.gz" | sha256sum -c -; \
+    mkdir -p /opt/code-server; \
+    tar -xzf /tmp/code-server.tar.gz -C /tmp; \
+    cp -a "/tmp/code-server-${CODE_SERVER_VERSION}-linux-amd64/." /opt/code-server/; \
+    rm -rf /tmp/code-server.tar.gz "/tmp/code-server-${CODE_SERVER_VERSION}-linux-amd64"; \
+    chmod -R a+rX /opt/code-server; \
+    /opt/code-server/bin/code-server --version
 
 
 # No explicit --uid: the ubuntu base already ships an `ubuntu` user at uid 1000.
